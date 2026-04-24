@@ -8,3 +8,5 @@ pub mod timbre;
 pub use timbre::TimbreSet;
 pub mod melody;
 pub use melody::{MelodySet, Scale, Note};
+pub mod fx;
+pub use fx::FxSet;
