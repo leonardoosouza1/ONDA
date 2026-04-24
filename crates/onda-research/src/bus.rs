@@ -62,6 +62,54 @@ impl Default for MusicalState {
     }
 }
 
+#[derive(Debug, Clone)]
+pub enum Event {
+    KickFired { amp: f32 },
+    SnareFired { amp: f32 },
+    HiHatFired,
+    ChordChanged,
+    SectionChanged { from: SectionKind, to: SectionKind },
+    DropImminent { in_bars: usize },
+    PhrasePeaked { layer: LayerId },
+}
+
+#[derive(Debug, Clone)]
+pub struct Bus {
+    pub state: MusicalState,
+    /// Events visible to layers this tick (published last tick).
+    visible: Vec<Event>,
+    /// Events queued by layers this tick (visible next tick).
+    queued: Vec<Event>,
+}
+
+impl Bus {
+    pub fn new() -> Self {
+        Self {
+            state: MusicalState::default(),
+            visible: Vec::new(),
+            queued: Vec::new(),
+        }
+    }
+
+    pub fn publish(&mut self, ev: Event) {
+        self.queued.push(ev);
+    }
+
+    pub fn events_this_tick(&self) -> &[Event] {
+        &self.visible
+    }
+
+    /// Promote queued → visible. Call once per tick.
+    pub fn advance_tick(&mut self) {
+        self.visible.clear();
+        std::mem::swap(&mut self.visible, &mut self.queued);
+    }
+}
+
+impl Default for Bus {
+    fn default() -> Self { Self::new() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,5 +127,15 @@ mod tests {
     fn layer_id_roundtrip() {
         let id = LayerId::Drum;
         assert_eq!(id.as_str(), "drum");
+    }
+
+    #[test]
+    fn bus_dispatches_events_next_tick() {
+        let mut bus = Bus::new();
+        bus.publish(Event::KickFired { amp: 1.0 });
+        assert_eq!(bus.events_this_tick().len(), 0); // not yet visible
+        bus.advance_tick();
+        assert_eq!(bus.events_this_tick().len(), 1);
+        matches!(bus.events_this_tick()[0], Event::KickFired { .. });
     }
 }
