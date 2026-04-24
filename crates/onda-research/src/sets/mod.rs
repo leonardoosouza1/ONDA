@@ -10,3 +10,5 @@ pub mod melody;
 pub use melody::{MelodySet, Scale, Note};
 pub mod fx;
 pub use fx::FxSet;
+pub mod ambient;
+pub use ambient::AmbientSet;
