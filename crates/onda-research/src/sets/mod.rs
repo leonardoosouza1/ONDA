@@ -6,3 +6,5 @@ pub mod harmony;
 pub use harmony::{Chord, Progression};
 pub mod timbre;
 pub use timbre::TimbreSet;
+pub mod melody;
+pub use melody::{MelodySet, Scale, Note};
