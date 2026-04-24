@@ -2,3 +2,5 @@
 
 pub mod drumkit;
 pub use drumkit::{DrumKit, render_kick, render_snare, render_hihat, render_clap};
+pub mod harmony;
+pub use harmony::{Chord, Progression};
