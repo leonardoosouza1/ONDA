@@ -1,1 +1,4 @@
-//! Placeholder — populated by later tasks.
+//! Sets: palettes of sound producers (drumkit, harmony, timbre, melody, fx, ambient).
+
+pub mod drumkit;
+pub use drumkit::{DrumKit, render_kick, render_snare, render_hihat, render_clap};
