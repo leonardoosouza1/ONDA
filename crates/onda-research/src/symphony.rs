@@ -135,7 +135,7 @@ fn apply_reverb(out: &mut Vec<f32>, sr: u32) {
     let delay1 = (0.029 * sr as f32) as usize;  // 29ms
     let delay2 = (0.043 * sr as f32) as usize;  // 43ms
     let feedback = 0.35f32;
-    let wet = 0.15f32;
+    let wet = 0.07f32;
     let n = out.len();
     let dry: Vec<f32> = out.clone();
     let mut buf1 = vec![0.0f32; n + delay1];
