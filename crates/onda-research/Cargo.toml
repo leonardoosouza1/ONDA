@@ -25,3 +25,4 @@ clap         = { workspace = true }
 rayon        = { workspace = true }
 realfft      = { workspace = true }
 hound        = { workspace = true }
+rand         = { version = "0.8", features = ["small_rng"] }

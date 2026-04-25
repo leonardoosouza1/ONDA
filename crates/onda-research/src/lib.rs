@@ -1,6 +1,7 @@
 pub mod bus;
 pub mod esn;
 pub mod harmonic;
+pub mod humanize;
 pub mod hip_synth;
 pub mod instrument;
 pub mod kuramoto;
