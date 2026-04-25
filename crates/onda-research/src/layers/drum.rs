@@ -1,5 +1,5 @@
 //! DrumLayer: owns DrumkitSet, follows Kick/Snare/HiHat patterns, publishes events,
-//! adds fills every 4 bars and humanizes amplitudes.
+//! adds fills every 4 bars and humanizes amplitudes (role-aware).
 
 use crate::bus::{Bus, Event, LayerId};
 use crate::humanize::Humanizer;
@@ -12,7 +12,10 @@ pub struct DrumLayer {
     kick_pat:  Box<dyn Pattern>,
     snare_pat: Box<dyn Pattern>,
     hihat_pat: Box<dyn Pattern>,
-    humanizer: Humanizer,
+    /// Per-voice humanization: kick is tightest (no timing jitter), hihat carries the groove.
+    kick_h:  Humanizer,
+    snare_h: Humanizer,
+    hihat_h: Humanizer,
     /// (sample_name, position, amp).
     voices: Vec<(&'static str, usize, f32)>,
 }
@@ -24,7 +27,12 @@ impl DrumLayer {
             kick_pat:  Box::new(kick::FourOnFloor),
             snare_pat: Box::new(snare::Backbeat),
             hihat_pat: Box::new(hihat::Eighth),
-            humanizer: Humanizer::new(0xD2_u64, 3.0, 0.12, 0.0),
+            // Kick: rock solid on grid, ±5% amp (very subtle)
+            kick_h:  Humanizer::new(0xD2_01_u64, 0.0, 0.05, 0.0),
+            // Snare: tiny ±2ms timing, ±8% amp
+            snare_h: Humanizer::new(0xD2_02_u64, 2.0, 0.08, 0.0),
+            // Hihat: groove lives here — keep ±5ms jitter, ±15% amp, swing
+            hihat_h: Humanizer::new(0xD2_03_u64, 5.0, 0.15, 0.08),
             voices: Vec::new(),
         }
     }
@@ -48,42 +56,45 @@ impl Layer for DrumLayer {
         let bs = bus.state.bar_step;
         let fill = self.is_fill_bar(bus);
 
-        // Snare: backbeat normally, descending fill on fill bar
+        // Snare: backbeat normally; sparser fill on fill bar
         let snare_a = if fill {
-            // Fill on second half of bar
-            let fill_steps: [(usize, f32); 6] = [(8,0.6),(10,0.7),(12,0.8),(13,0.85),(14,0.9),(15,1.0)];
+            // Sparser fill: only 4 hits, with a softer ramp
+            let fill_steps: [(usize, f32); 4] = [(10,0.5),(12,0.7),(14,0.85),(15,0.95)];
             fill_steps.iter().find(|(s, _)| *s == bs).map(|(_, a)| *a).unwrap_or(0.0)
         } else {
             self.snare_pat.amp_at(bs, bus)
         };
 
-        // Kick: suppress during fill except step 0
+        // Kick: keep step 0 of fill bar; suppress on 4, 8, 12 (let snare fill carry it)
         let kick_a = if fill {
-            if bs == 0 { self.kick_pat.amp_at(bs, bus) } else { 0.0 }
+            match bs {
+                0 => self.kick_pat.amp_at(bs, bus),
+                4 | 8 | 12 => 0.0,
+                _ => self.kick_pat.amp_at(bs, bus),
+            }
         } else {
             self.kick_pat.amp_at(bs, bus)
         };
 
         // Hihat: 16ths during fill, normal otherwise
         let hihat_a = if fill {
-            // Sixteenths
             1.0
         } else {
             self.hihat_pat.amp_at(bs, bus)
         };
 
         if kick_a > 0.0 {
-            let amp = (kick_a * self.humanizer.amp_scale()).clamp(0.0, 1.5);
+            let amp = (kick_a * self.kick_h.amp_scale()).clamp(0.0, 1.5);
             self.voices.push(("kick", 0, amp));
             events.push(Event::KickFired { amp });
         }
         if snare_a > 0.0 {
-            let amp = (snare_a * self.humanizer.amp_scale()).clamp(0.0, 1.5);
+            let amp = (snare_a * self.snare_h.amp_scale()).clamp(0.0, 1.5);
             self.voices.push(("snare", 0, amp));
             events.push(Event::SnareFired { amp });
         }
         if hihat_a > 0.0 {
-            let amp = (hihat_a * self.humanizer.amp_scale()).clamp(0.0, 1.5);
+            let amp = (hihat_a * self.hihat_h.amp_scale()).clamp(0.0, 1.5);
             self.voices.push(("hihat", 0, amp));
             events.push(Event::HiHatFired);
         }
