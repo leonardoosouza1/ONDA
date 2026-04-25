@@ -5,7 +5,7 @@ use crate::humanize::Humanizer;
 use crate::layer::{Layer, LayerOutput};
 use crate::saw::SawVoice;
 use crate::sets::harmony::{Chord, Progression};
-use crate::sets::melody::MelodySet;
+use crate::sets::melody::{MelodySet, Scale};
 use crate::sets::motif::Motif;
 
 pub struct MelodyLayer {
@@ -49,7 +49,8 @@ impl MelodyLayer {
     }
 
     /// Pick the frequency for a motif degree given the current chord.
-    /// Even degrees → chord triad notes; odd → pentatonic passing tones.
+    /// Even degrees → chord triad notes; odd → pentatonic passing tones rooted
+    /// at the *current chord's* root (so passing tones stay in-key with the chord).
     /// d >= 6 → raise an octave.
     fn pick_freq(&self, d: i32, chord: &Chord) -> f32 {
         let degree = d.max(0) as usize;
@@ -58,10 +59,9 @@ impl MelodyLayer {
             // chord triad
             chord.triad[(degree / 2) % 3]
         } else {
-            // passing tone from pentatonic
-            let scale = &self.set.scale;
-            let r = scale.ratios[degree % scale.ratios.len()];
-            scale.root_hz * r
+            // passing tone from pentatonic rooted at this chord's root
+            let local_scale = Scale::minor_pentatonic(chord.root_hz);
+            local_scale.note_at((degree / 2) % 5, 0).freq_hz
         };
         if octave_up { f *= 2.0; }
         f
@@ -75,8 +75,8 @@ impl MelodyLayer {
             attack_sec: 0.020,
             decay_sec: 0.50,
             hit_dur_sec: 0.70,
-            vibrato_cents: 15.0,
-            vibrato_hz: 5.5,
+            vibrato_cents: 6.0,
+            vibrato_hz: 4.0,
             lp_start_hz: 6000.0,
             lp_end_hz: 2500.0,
         }
