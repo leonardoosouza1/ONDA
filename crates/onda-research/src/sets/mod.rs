@@ -12,3 +12,5 @@ pub mod fx;
 pub use fx::FxSet;
 pub mod ambient;
 pub use ambient::AmbientSet;
+pub mod motif;
+pub use motif::Motif;
