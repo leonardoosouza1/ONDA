@@ -40,8 +40,8 @@ impl PadLayer {
             attack_sec: 0.40,
             decay_sec: 1.5,
             hit_dur_sec: dur_sec,
-            vibrato_cents: 8.0,
-            vibrato_hz: 0.6,
+            vibrato_cents: 0.0,
+            vibrato_hz: 0.0,
             lp_start_hz: 1500.0,
             lp_end_hz: 800.0,
         }
@@ -59,7 +59,7 @@ impl Layer for PadLayer {
             let chord = self.progression.chord_at_step(bus.state.step);
             // Render full triad sustained 2 bars, alternating detune across notes
             let dur = 2.0 * 4.0 * 60.0 / 128.0; // 2 bars at 128 BPM (approx; v1)
-            let detunes = [-5.0, 0.0, 5.0];
+            let detunes = [-2.0, 0.0, 2.0];
             for (i, &f) in chord.triad.iter().enumerate() {
                 let voice = Self::pad_voice(f, dur, detunes[i % detunes.len()]);
                 let buf = voice.render_hit(amp / 3.0, sr);
