@@ -117,6 +117,9 @@ pub fn render_symphony(score: Score, cfg: SymphonyConfig) -> Vec<f32> {
         bus.advance_tick();
     }
 
+    // Light Schroeder reverb for space (especially helps snare and melody)
+    apply_reverb(&mut out, cfg.sr);
+
     // Peak normalize
     let peak = out.iter().map(|s| s.abs()).fold(0.0f32, f32::max);
     if peak > 1e-6 {
@@ -124,6 +127,27 @@ pub fn render_symphony(score: Score, cfg: SymphonyConfig) -> Vec<f32> {
         for s in out.iter_mut() { *s *= g; }
     }
     out
+}
+
+/// Tiny Schroeder-style reverb: two parallel delays + feedback, dry/wet 85/15.
+/// Cheap, in-place, no allocations beyond two scratch buffers.
+fn apply_reverb(out: &mut Vec<f32>, sr: u32) {
+    let delay1 = (0.029 * sr as f32) as usize;  // 29ms
+    let delay2 = (0.043 * sr as f32) as usize;  // 43ms
+    let feedback = 0.35f32;
+    let wet = 0.15f32;
+    let n = out.len();
+    let dry: Vec<f32> = out.clone();
+    let mut buf1 = vec![0.0f32; n + delay1];
+    let mut buf2 = vec![0.0f32; n + delay2];
+    for i in 0..n {
+        let in1 = dry[i] + feedback * buf1.get(i).copied().unwrap_or(0.0);
+        let in2 = dry[i] + feedback * buf2.get(i).copied().unwrap_or(0.0);
+        buf1[i + delay1] = in1;
+        buf2[i + delay2] = in2;
+        let wet_sample = 0.5 * (buf1[i] + buf2[i]);
+        out[i] = (1.0 - wet) * dry[i] + wet * wet_sample;
+    }
 }
 
 /// Headless variant from Phase 1 (kept for tests).
