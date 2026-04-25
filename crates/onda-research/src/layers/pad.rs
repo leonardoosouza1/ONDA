@@ -30,6 +30,7 @@ impl PadLayer {
     }
 
     pub fn set_pattern(&mut self, p: Box<dyn Pattern>) { self.pattern = p; }
+    pub fn set_progression(&mut self, p: Progression) { self.progression = p; }
 
     fn pad_voice(f0: f32, dur_sec: f32) -> AdditiveVoice {
         AdditiveVoice {

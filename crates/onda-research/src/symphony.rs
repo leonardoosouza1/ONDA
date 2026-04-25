@@ -23,10 +23,11 @@ impl Default for SymphonyConfig {
 }
 
 /// Build the standard 6-layer ensemble for the given config.
+/// Kept for backward compatibility / external callers.
 pub fn build_default_layers(cfg: &SymphonyConfig) -> Vec<Box<dyn Layer>> {
     let kit = DrumKit::build(cfg.sr);
     let fx_set = FxSet::build(cfg.sr, 128.0);
-    let amb_set = AmbientSet::build(8.0, 110.0, cfg.sr); // 8s drone, looped
+    let amb_set = AmbientSet::build(8.0, 110.0, cfg.sr);
     let melody_set = MelodySet::new(Scale::minor_pentatonic(220.0));
 
     vec![
@@ -34,35 +35,84 @@ pub fn build_default_layers(cfg: &SymphonyConfig) -> Vec<Box<dyn Layer>> {
         Box::new(PadLayer::new(cfg.progression.clone(), cfg.sr)),
         Box::new(BassLayer::new(cfg.progression.clone())),
         Box::new(DrumLayer::new(kit)),
-        Box::new(MelodyLayer::new(melody_set)),
+        Box::new(MelodyLayer::new(melody_set, cfg.progression.clone())),
         Box::new(FxLayer::new(fx_set)),
     ]
+}
+
+/// Pick a progression for a given section index (rotates through styles).
+fn progression_for_section(idx: usize) -> Progression {
+    match idx {
+        0 | 1 | 2 => Progression::a_minor_pop(),
+        3 => Progression::techno_dorian(),
+        4 | 5 => Progression::deep_house_minor(),
+        _ => Progression::a_minor_pop(),
+    }
 }
 
 /// Run the full render loop. Returns peak-normalized mono audio.
 pub fn render_symphony(score: Score, cfg: SymphonyConfig) -> Vec<f32> {
     let mut maestro = Maestro::new(score.clone());
     let mut bus = Bus::new();
-    let mut layers = build_default_layers(&cfg);
+
+    // Typed handles — direct calls per layer, allows mid-render mutation.
+    let kit = DrumKit::build(cfg.sr);
+    let fx_set = FxSet::build(cfg.sr, score.bpm);
+    let amb_set = AmbientSet::build(8.0, 110.0, cfg.sr);
+    let melody_set = MelodySet::new(Scale::minor_pentatonic(220.0));
+
+    let mut ambient = AmbientLayer::new(amb_set);
+    let mut pad = PadLayer::new(cfg.progression.clone(), cfg.sr);
+    let mut bass = BassLayer::new(cfg.progression.clone());
+    let mut drum = DrumLayer::new(kit);
+    let mut melody = MelodyLayer::new(melody_set, cfg.progression.clone());
+    let mut fx = FxLayer::new(fx_set);
 
     let total_steps = score.total_bars() * 16;
     let samples_per_step = (60.0 / (score.bpm * 4.0) * cfg.sr as f32).round() as usize;
     let tail = cfg.sr as usize; // 1 second
     let mut out = vec![0.0f32; total_steps * samples_per_step + tail];
 
+    let mut last_section_idx: Option<usize> = None;
+
     for step in 0..total_steps {
         maestro.update(&mut bus, step);
+
+        // Detect section change → rotate progressions on bass / pad / melody
+        let bar = bus.state.bar;
+        if bar < score.total_bars() {
+            let (sec_idx, _) = score.section_at_bar(bar);
+            if last_section_idx != Some(sec_idx) {
+                let prog = progression_for_section(sec_idx);
+                bass.set_progression(prog.clone());
+                pad.set_progression(prog.clone());
+                melody.set_progression(prog);
+                last_section_idx = Some(sec_idx);
+            }
+        }
+
         let offset = step * samples_per_step;
         let mut frame_events = Vec::new();
-        for layer in layers.iter_mut() {
-            if !maestro.is_active(&bus, layer.id()) { continue; }
-            // Special-case: Ambient and Fx are always-on regardless of section's active set
-            // (already handled by their own logic; this guard just skips unwanted layers).
-            let lo = layer.tick(&bus, samples_per_step, cfg.sr);
-            let take = samples_per_step.min(out.len().saturating_sub(offset));
-            for i in 0..take { out[offset + i] += lo.audio[i]; }
-            frame_events.extend(lo.events);
+
+        // Helper to call a layer if active and mix its output.
+        macro_rules! tick_layer {
+            ($layer:expr) => {
+                if maestro.is_active(&bus, $layer.id()) {
+                    let lo = $layer.tick(&bus, samples_per_step, cfg.sr);
+                    let take = samples_per_step.min(out.len().saturating_sub(offset));
+                    for i in 0..take { out[offset + i] += lo.audio[i]; }
+                    frame_events.extend(lo.events);
+                }
+            };
         }
+
+        tick_layer!(ambient);
+        tick_layer!(pad);
+        tick_layer!(bass);
+        tick_layer!(drum);
+        tick_layer!(melody);
+        tick_layer!(fx);
+
         for ev in frame_events { bus.publish(ev); }
         bus.advance_tick();
     }
@@ -88,6 +138,10 @@ pub fn run_headless(score: Score) -> usize {
     bus.state.bar
 }
 
+// suppress unused-import warning on LayerId in some build configs
+#[allow(dead_code)]
+fn _layer_id_marker() -> LayerId { LayerId::Drum }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,7 +155,6 @@ mod tests {
 
     #[test]
     fn render_symphony_short_score_produces_audio() {
-        // Use a tiny custom score (4 bars total) to keep test fast
         let mut score = Score::default_edm();
         score.sections.truncate(2);
         score.sections[0].bars = 2;
