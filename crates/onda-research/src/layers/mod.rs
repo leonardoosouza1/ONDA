@@ -8,3 +8,6 @@ pub use bass::BassLayer;
 
 pub mod pad;
 pub use pad::PadLayer;
+
+pub mod melody;
+pub use melody::MelodyLayer;
