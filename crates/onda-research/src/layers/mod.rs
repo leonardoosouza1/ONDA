@@ -2,3 +2,6 @@
 
 pub mod drum;
 pub use drum::DrumLayer;
+
+pub mod bass;
+pub use bass::BassLayer;
