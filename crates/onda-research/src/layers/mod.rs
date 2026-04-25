@@ -11,3 +11,6 @@ pub use pad::PadLayer;
 
 pub mod melody;
 pub use melody::MelodyLayer;
+
+pub mod fx;
+pub use fx::FxLayer;
