@@ -14,3 +14,6 @@ pub use melody::MelodyLayer;
 
 pub mod fx;
 pub use fx::FxLayer;
+
+pub mod ambient;
+pub use ambient::AmbientLayer;
