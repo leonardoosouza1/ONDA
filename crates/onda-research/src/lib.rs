@@ -1,10 +1,6 @@
-pub mod arrange;
 pub mod bus;
-pub mod drum_kit;
 pub mod esn;
-pub mod grammar;
 pub mod harmonic;
-pub mod harmony;
 pub mod hip_synth;
 pub mod instrument;
 pub mod kuramoto;

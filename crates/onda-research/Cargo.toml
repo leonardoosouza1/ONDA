@@ -1,0 +1,27 @@
+[package]
+name = "onda-research"
+description = "Music-aware ML primitives: ModSpec, ESN, Kuramoto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "onda-research"
+path = "src/main.rs"
+
+[dependencies]
+onda-core    = { path = "../onda-core" }
+onda-audio   = { path = "../onda-audio" }
+onda-train   = { path = "../onda-train" }
+
+anyhow       = { workspace = true }
+tracing      = { workspace = true }
+tracing-subscriber = { workspace = true }
+serde        = { workspace = true }
+serde_json   = { workspace = true }
+clap         = { workspace = true }
+rayon        = { workspace = true }
+realfft      = { workspace = true }
+hound        = { workspace = true }

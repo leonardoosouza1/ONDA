@@ -15,16 +15,12 @@ use rayon::prelude::*;
 use tracing::{info, warn};
 
 use onda_research::{
-    arrange::{render_arrangement, MixLevels},
-    drum_kit::DrumKit,
     esn::{Esn, N_RESERVOIR},
-    grammar::blend_with_grammar,
     harmonic::{bark_loss, mean_dissonance, spectral_coherence, HarmonicSynth},
     hip_synth::{bench_render, render_sequence_gpu},
     instrument::{build_templates, detect_events, InstrumentClass},
-    kuramoto::{KuramotoOscillators, DEFAULT_OMEGA, N_VOICES},
+    kuramoto::{KuramotoOscillators, DEFAULT_OMEGA},
     modspec::{self, extract_beat_sync, l2_normalize, N_BANDS},
-    swarm::{learn_cross_influence, CrossInfluence, InstrumentSwarm},
 };
 
 #[derive(Parser, Debug)]
@@ -80,30 +76,6 @@ enum Cmd {
         #[arg(long, default_value_t = 64)]
         timeline_steps: usize,
     },
-    /// Train instrument swarm from dataset → compose new track → WAV.
-    /// Pipeline: dissect all tracks → aggregate templates + cross-influence
-    /// → swarm runs N bars → harmonic synth → WAV.
-    Compose {
-        /// Dataset directory (or single file) to learn from.
-        #[arg(long)]
-        dataset: PathBuf,
-        #[arg(long, default_value_t = 128.0)]
-        bpm: f32,
-        #[arg(long, default_value_t = 8)]
-        bars: usize,
-        #[arg(long, default_value_t = 110.0)]
-        root_hz: f32,
-        #[arg(long, default_value_t = 0.30)]
-        threshold: f32,
-        #[arg(long, default_value_t = 42)]
-        seed: u64,
-        /// Grammar blend: 1.0=pure canonical patterns, 0.0=pure learned.
-        /// 0.7 = 70% canonical (4-on-the-floor, backbeat, etc.) + 30% learned.
-        #[arg(long, default_value_t = 0.7)]
-        grammar_alpha: f32,
-        #[arg(long, default_value = "onda_compose.wav")]
-        out: PathBuf,
-    },
     /// Kuramoto → harmonic synthesis → WAV. Shows spectral coherence + Bark loss.
     Synth {
         #[arg(long, default_value_t = 128.0)]
@@ -152,7 +124,6 @@ fn main() -> Result<()> {
         }
         Cmd::Kuramoto { bpm, bars, k_values } => run_kuramoto(bpm, bars, k_values),
         Cmd::Dissect { input, threshold, timeline_steps } => run_dissect(input, threshold, timeline_steps),
-        Cmd::Compose { dataset, bpm, bars, root_hz, threshold, seed, grammar_alpha, out } => run_compose(dataset, bpm, bars, root_hz, threshold, seed, grammar_alpha, out),
         Cmd::Synth { bpm, bars, k, root_hz, out, reference } => run_synth(bpm, bars, k, root_hz, out, reference),
         Cmd::ComposeSymphony { form, progression, bpm, out } => {
             let mut score = match form.as_str() {
@@ -724,171 +695,6 @@ fn run_dissect(input: PathBuf, threshold: f32, timeline_steps: usize) -> Result<
                 class_mean, f_lo, f_hi, other_mean);
         }
     }
-
-    Ok(())
-}
-
-// ─── compose subcommand ───────────────────────────────────────────────────────
-
-fn run_compose(
-    dataset: PathBuf,
-    bpm: f32,
-    bars: usize,
-    root_hz: f32,
-    threshold: f32,
-    seed: u64,
-    grammar_alpha: f32,
-    out: PathBuf,
-) -> Result<()> {
-    let sr = 44_100u32;
-
-    // 1. Learn from dataset — gather events from all tracks
-    let files: Vec<PathBuf> = if dataset.is_dir() {
-        onda_train::list_audio_files(&dataset)?
-    } else {
-        vec![dataset.clone()]
-    };
-    if files.is_empty() {
-        anyhow::bail!("no audio files in {}", dataset.display());
-    }
-
-    info!(n = files.len(), "learning instrument templates");
-    let mut all_events = Vec::new();
-    let mut total_steps_across_tracks = 0usize;
-    for path in &files {
-        let buf = match onda_audio::decode_file(path) {
-            Ok(b) => b, Err(_) => continue,
-        };
-        let feats = match onda_train::extract_track_features(path) {
-            Ok(f) => f, Err(_) => continue,
-        };
-        let mut steps = extract_beat_sync(&buf.samples, buf.channels, buf.sample_rate, feats.bpm);
-        let global_max = steps.iter().flatten().cloned().fold(0.0f32, f32::max);
-        if global_max > 1e-6 {
-            for s in steps.iter_mut() { for v in s.iter_mut() { *v /= global_max; } }
-        }
-        total_steps_across_tracks += steps.len();
-        all_events.extend(detect_events(&steps, threshold));
-    }
-    if all_events.is_empty() {
-        anyhow::bail!("no events detected — try lowering --threshold");
-    }
-    let n_total_bars = (total_steps_across_tracks / 16).max(1);
-
-    let mut templates = build_templates(&all_events, n_total_bars);
-    let influence = learn_cross_influence(&all_events);
-
-    // Apply rhythm grammar: blend learned patterns with canonical (4-on-the-floor, etc.)
-    // This gives the model musical structure even when training data is too diverse.
-    let grammar_alpha = grammar_alpha.clamp(0.0, 1.0);
-    for t in templates.iter_mut() {
-        t.bar_pattern = blend_with_grammar(&t.bar_pattern, t.class, grammar_alpha);
-    }
-
-    println!("\n=== ONDA Compose ===");
-    println!("  learned from:  {} tracks, {} events", files.len(), all_events.len());
-    println!("  grammar alpha: {grammar_alpha:.2} (1.0=pure canonical, 0.0=pure learned)");
-    println!("  templates:");
-    for t in &templates {
-        let avg_density: f32 = t.bar_pattern.iter().sum::<f32>() / 16.0;
-        println!("    {:7} — {} events, avg density {:.2}/bar",
-            t.class.name(), t.n_examples, avg_density * 16.0);
-    }
-
-    // Show the cross-influence matrix
-    println!("\n  Cross-influence matrix (log-odds shift; +=encourages, -=discourages):");
-    let names = ["kick", "snare", "hihat", "bass", "pad", "lead"];
-    print!("           ");
-    for n in &names { print!(" {:>6}", n); }
-    println!();
-    for i in 0..6 {
-        print!("    {:>6} →", names[i]);
-        for j in 0..6 {
-            let v = influence.m[i][j];
-            print!(" {:>+6.2}", v);
-        }
-        println!();
-    }
-
-    // 2. Run the swarm (clone templates so we can still read them for display below)
-    let templates_display = templates.clone();
-    let mut sw = InstrumentSwarm::new(templates, influence, seed);
-    let kur_amps = sw.run_bars(bars);
-
-    // Print resulting per-class trigger counts and bar-grid for the first 32 steps
-    let mut counts = [0usize; N_VOICES];
-    for row in &kur_amps {
-        for v in 0..N_VOICES {
-            if row[v] > 0.0 { counts[v] += 1; }
-        }
-    }
-    println!("\n  Swarm output: {} bars × 16 = {} steps", bars, kur_amps.len());
-    let voice_names = ["kick ", "hihat", "pad  ", "bass "];
-    for v in 0..N_VOICES {
-        let total: f32 = kur_amps.iter().map(|r| r[v]).sum();
-        println!("    voice {} ({}): {} triggers, total energy {:.1}", v, voice_names[v], counts[v], total);
-    }
-
-    println!("\n  Composed pattern (first 32 steps):  (█>0.6  ▓>0.3  ░>0)");
-    for v in 0..N_VOICES {
-        let mut line = String::new();
-        for (i, row) in kur_amps.iter().take(32).enumerate() {
-            if row[v] > 0.6 { line.push('█'); }
-            else if row[v] > 0.3 { line.push('▓'); }
-            else if row[v] > 0.0 { line.push('░'); }
-            else { line.push('·'); }
-            if (i + 1) % 16 == 0 { line.push('│'); }
-            else if (i + 1) % 4 == 0 { line.push(' '); }
-        }
-        println!("    {}: {}", voice_names[v], line);
-    }
-    // Print the underlying grammar-blended bar patterns for transparency
-    println!("\n  Grammar-blended bar patterns (prob per 16th-note position):");
-    let class_to_voice = [
-        (InstrumentClass::Kick,  "kick "),
-        (InstrumentClass::Hihat, "hihat"),
-        (InstrumentClass::Pad,   "pad  "),
-        (InstrumentClass::Bass,  "bass "),
-    ];
-    for (cls, vname) in class_to_voice {
-        if let Some(t) = templates_display.iter().find(|t| t.class == cls) {
-            print!("    {vname}: ");
-            for p in 0..16 {
-                let v = t.bar_pattern[p];
-                let ch = if v > 0.8 { '█' } else if v > 0.5 { '▓' } else if v > 0.2 { '▒' } else if v > 0.05 { '░' } else { '·' };
-                print!("{ch}");
-                if p == 3 || p == 7 || p == 11 { print!(" "); }
-            }
-            println!();
-        }
-    }
-
-    // 3. Render via hybrid arrangement: drums (samples) + bass/pad (synth) + sidechain
-    let kit_t0 = std::time::Instant::now();
-    let kit = DrumKit::build(sr);
-    let kit_ms = kit_t0.elapsed().as_millis();
-    let synth = HarmonicSynth::new(root_hz);
-    let mix = MixLevels::default();
-
-    println!("\n  drum kit baked in {kit_ms}ms (kick/snare/hihat/clap)");
-    println!("  mix:  kick={:.2}  snare={:.2}  hihat={:.2}  bass={:.2}  pad={:.2}  sidechain={:.2}",
-        mix.kick, mix.snare, mix.hihat, mix.bass, mix.pad, mix.sidechain);
-
-    let render_t0 = std::time::Instant::now();
-    let audio = render_arrangement(&kur_amps, &[], bpm, sr, &kit, &synth, &mix);
-    let render_ms = render_t0.elapsed().as_millis();
-
-    println!("  render: {render_ms}ms (CPU arrangement), {} samples ({:.2}s)",
-        audio.len(), audio.len() as f32 / sr as f32);
-
-    // 4. WAV
-    let spec = hound::WavSpec { channels: 1, sample_rate: sr, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
-    let mut writer = hound::WavWriter::create(&out, spec)?;
-    for &s in &audio {
-        writer.write_sample((s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)?;
-    }
-    writer.finalize()?;
-    println!("  → {}", out.display());
 
     Ok(())
 }
