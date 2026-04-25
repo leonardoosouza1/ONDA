@@ -1,10 +1,10 @@
 //! BassLayer: humanized walking with ghost notes — root, 5th, 3rd voicings.
 
 use crate::bus::{Bus, LayerId};
-use crate::harmonic::AdditiveVoice;
 use crate::humanize::Humanizer;
 use crate::layer::{Layer, LayerOutput};
 use crate::patterns::{bass, Pattern};
+use crate::saw::SawVoice;
 use crate::sets::harmony::Progression;
 use rand::Rng;
 
@@ -29,20 +29,41 @@ impl BassLayer {
     pub fn set_pattern(&mut self, p: Box<dyn Pattern>) { self.pattern = p; }
     pub fn set_progression(&mut self, p: Progression) { self.progression = p; }
 
-    /// Build a fresh bass voice tuned to `root_hz`.
-    fn voice_for(root_hz: f32) -> AdditiveVoice {
-        AdditiveVoice {
+    /// Build a single supersaw partial voice.
+    fn saw_for(root_hz: f32, detune_cents: f32, n_harmonics: usize) -> SawVoice {
+        SawVoice {
             f0: root_hz,
-            n_partials: 6,
-            brightness: 1.2,
-            base_decay: 0.18,
+            n_harmonics,
+            detune_cents,
+            attack_sec: 0.005,
+            decay_sec: 0.20,
             hit_dur_sec: 0.30,
+            vibrato_cents: 0.0,
+            vibrato_hz: 0.0,
+            lp_start_hz: 4000.0,
+            lp_end_hz: 600.0,
         }
     }
 
+    /// Render a supersaw bass: 3 detuned saw layers (-7, 0, +7 cents), summed and /3.
+    fn render_supersaw(freq: f32, amp: f32, sr: u32) -> Vec<f32> {
+        let v1 = Self::saw_for(freq, -7.0, 20).render_hit(amp, sr);
+        let v2 = Self::saw_for(freq,  0.0, 24).render_hit(amp, sr);
+        let v3 = Self::saw_for(freq,  7.0, 20).render_hit(amp, sr);
+        let n = v1.len().max(v2.len()).max(v3.len());
+        let mut out = vec![0.0f32; n];
+        let inv = 1.0 / 3.0;
+        for i in 0..n {
+            let a = v1.get(i).copied().unwrap_or(0.0);
+            let b = v2.get(i).copied().unwrap_or(0.0);
+            let c = v3.get(i).copied().unwrap_or(0.0);
+            out[i] = (a + b + c) * inv;
+        }
+        out
+    }
+
     fn push_hit(&mut self, freq: f32, amp: f32, bar_step: usize, samples_per_step: usize, sr: u32) {
-        let voice = Self::voice_for(freq);
-        let buf = voice.render_hit(amp, sr);
+        let buf = Self::render_supersaw(freq, amp, sr);
         let delay = self.humanizer.timing_offset_samples(bar_step, samples_per_step, sr);
         self.voices.push((buf, 0, delay));
     }
