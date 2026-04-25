@@ -1,9 +1,9 @@
 //! MelodyLayer: motif-driven, chord-aware, humanized.
 
 use crate::bus::{Bus, LayerId};
-use crate::harmonic::AdditiveVoice;
 use crate::humanize::Humanizer;
 use crate::layer::{Layer, LayerOutput};
+use crate::saw::SawVoice;
 use crate::sets::harmony::{Chord, Progression};
 use crate::sets::melody::MelodySet;
 use crate::sets::motif::Motif;
@@ -67,13 +67,18 @@ impl MelodyLayer {
         f
     }
 
-    fn lead_voice(f0: f32) -> AdditiveVoice {
-        AdditiveVoice {
+    fn lead_voice(f0: f32) -> SawVoice {
+        SawVoice {
             f0,
-            n_partials: 5,
-            brightness: 1.3,
-            base_decay: 0.45,
-            hit_dur_sec: 0.60,
+            n_harmonics: 12,
+            detune_cents: 0.0,
+            attack_sec: 0.020,
+            decay_sec: 0.50,
+            hit_dur_sec: 0.70,
+            vibrato_cents: 15.0,
+            vibrato_hz: 5.5,
+            lp_start_hz: 6000.0,
+            lp_end_hz: 2500.0,
         }
     }
 }

@@ -4,7 +4,7 @@ use crate::bus::{Bus, Event, LayerId};
 use crate::layer::{Layer, LayerOutput};
 use crate::patterns::{pad, Pattern};
 use crate::sets::harmony::Progression;
-use crate::harmonic::AdditiveVoice;
+use crate::saw::SawVoice;
 
 pub struct PadLayer {
     progression: Progression,
@@ -32,13 +32,18 @@ impl PadLayer {
     pub fn set_pattern(&mut self, p: Box<dyn Pattern>) { self.pattern = p; }
     pub fn set_progression(&mut self, p: Progression) { self.progression = p; }
 
-    fn pad_voice(f0: f32, dur_sec: f32) -> AdditiveVoice {
-        AdditiveVoice {
+    fn pad_voice(f0: f32, dur_sec: f32, detune_cents: f32) -> SawVoice {
+        SawVoice {
             f0,
-            n_partials: 8,
-            brightness: 0.8,
-            base_decay: 1.2,
+            n_harmonics: 16,
+            detune_cents,
+            attack_sec: 0.40,
+            decay_sec: 1.5,
             hit_dur_sec: dur_sec,
+            vibrato_cents: 8.0,
+            vibrato_hz: 0.6,
+            lp_start_hz: 1500.0,
+            lp_end_hz: 800.0,
         }
     }
 }
@@ -52,10 +57,11 @@ impl Layer for PadLayer {
 
         if amp > 0.0 {
             let chord = self.progression.chord_at_step(bus.state.step);
-            // Render full triad sustained 2 bars
+            // Render full triad sustained 2 bars, alternating detune across notes
             let dur = 2.0 * 4.0 * 60.0 / 128.0; // 2 bars at 128 BPM (approx; v1)
-            for &f in chord.triad.iter() {
-                let voice = Self::pad_voice(f, dur);
+            let detunes = [-5.0, 0.0, 5.0];
+            for (i, &f) in chord.triad.iter().enumerate() {
+                let voice = Self::pad_voice(f, dur, detunes[i % detunes.len()]);
                 let buf = voice.render_hit(amp / 3.0, sr);
                 self.voices.push((buf, 0));
             }
