@@ -11,6 +11,7 @@ pub mod maestro;
 pub mod modal;
 pub mod modspec;
 pub mod patterns;
+pub mod saw;
 pub mod score;
 pub mod sets;
 pub mod swarm;
