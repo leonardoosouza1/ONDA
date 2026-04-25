@@ -123,6 +123,17 @@ enum Cmd {
         #[arg(long)]
         reference: Option<PathBuf>,
     },
+    /// Render a symphony: full Maestro+Bus+Layers pipeline.
+    ComposeSymphony {
+        #[arg(long, default_value = "edm-default")]
+        form: String,
+        #[arg(long, default_value = "pop")]
+        progression: String,
+        #[arg(long, default_value_t = 128.0)]
+        bpm: f32,
+        #[arg(long)]
+        out: std::path::PathBuf,
+    },
 }
 
 fn main() -> Result<()> {
@@ -143,6 +154,32 @@ fn main() -> Result<()> {
         Cmd::Dissect { input, threshold, timeline_steps } => run_dissect(input, threshold, timeline_steps),
         Cmd::Compose { dataset, bpm, bars, root_hz, threshold, seed, grammar_alpha, out } => run_compose(dataset, bpm, bars, root_hz, threshold, seed, grammar_alpha, out),
         Cmd::Synth { bpm, bars, k, root_hz, out, reference } => run_synth(bpm, bars, k, root_hz, out, reference),
+        Cmd::ComposeSymphony { form, progression, bpm, out } => {
+            let mut score = match form.as_str() {
+                "edm-default" => onda_research::score::Score::default_edm(),
+                other => anyhow::bail!("unknown form: {}", other),
+            };
+            score.bpm = bpm;
+            let prog = onda_research::sets::harmony::Progression::by_name(&progression);
+            let cfg = onda_research::symphony::SymphonyConfig { sr: 44_100, progression: prog };
+            let audio = onda_research::symphony::render_symphony(score, cfg);
+            // Write WAV
+            let spec = hound::WavSpec {
+                channels: 1,
+                sample_rate: 44_100,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            };
+            std::fs::create_dir_all(out.parent().unwrap_or(std::path::Path::new(".")))?;
+            let mut writer = hound::WavWriter::create(&out, spec)?;
+            for &s in &audio {
+                let v = (s * i16::MAX as f32).clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+                writer.write_sample(v)?;
+            }
+            writer.finalize()?;
+            tracing::info!(out = %out.display(), samples = audio.len(), "wrote symphony");
+            Ok(())
+        }
     }
 }
 
