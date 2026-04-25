@@ -47,9 +47,9 @@ impl BassLayer {
 
     /// Render a supersaw bass: 3 detuned saw layers (-7, 0, +7 cents), summed and /3.
     fn render_supersaw(freq: f32, amp: f32, sr: u32) -> Vec<f32> {
-        let v1 = Self::saw_for(freq, -7.0, 20).render_hit(amp, sr);
+        let v1 = Self::saw_for(freq, -3.0, 20).render_hit(amp, sr);
         let v2 = Self::saw_for(freq,  0.0, 24).render_hit(amp, sr);
-        let v3 = Self::saw_for(freq,  7.0, 20).render_hit(amp, sr);
+        let v3 = Self::saw_for(freq,  3.0, 20).render_hit(amp, sr);
         let n = v1.len().max(v2.len()).max(v3.len());
         let mut out = vec![0.0f32; n];
         let inv = 1.0 / 3.0;
