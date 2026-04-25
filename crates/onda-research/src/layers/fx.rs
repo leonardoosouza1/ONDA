@@ -1,6 +1,6 @@
 //! FxLayer: fires risers/impacts in response to Bus events.
 
-use crate::bus::{Bus, Event, LayerId};
+use crate::bus::{Bus, Event, LayerId, SectionKind};
 use crate::layer::{Layer, LayerOutput};
 use crate::sets::fx::FxSet;
 
@@ -24,7 +24,7 @@ impl Layer for FxLayer {
                 Event::DropImminent { .. } => {
                     self.voices.push((self.set.riser_2bar.clone(), 0));
                 }
-                Event::SectionChanged { .. } => {
+                Event::SectionChanged { to: SectionKind::Drop, .. } => {
                     self.voices.push((self.set.impact.clone(), 0));
                 }
                 _ => {}
@@ -34,7 +34,7 @@ impl Layer for FxLayer {
         let mut still = Vec::with_capacity(self.voices.len());
         for (buf, pos) in self.voices.drain(..) {
             let take = samples_per_step.min(buf.len().saturating_sub(pos));
-            for i in 0..take { audio[i] += buf[pos + i] * 0.4; }
+            for i in 0..take { audio[i] += buf[pos + i] * 0.20; }
             let np = pos + samples_per_step;
             if np < buf.len() { still.push((buf, np)); }
         }
