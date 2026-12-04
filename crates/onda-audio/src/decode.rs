@@ -46,12 +46,13 @@ pub fn decode_file<P: AsRef<Path>>(path: P) -> Result<AudioBuffer> {
     let codec_params = track.codec_params.clone();
     let track_id = track.id;
     let src_rate = codec_params.sample_rate.unwrap_or(SAMPLE_RATE);
-    let src_channels = codec_params
-        .channels
-        .ok_or_else(|| OndaError::Decode("no channel layout".into()))?
-        .count() as u16;
+    // YouTube/m4a files frequently omit channel layout in the container
+    // header (symphonia reports `None`). In that case we peek the first
+    // decoded packet to learn the layout — assuming mono as a last-resort
+    // fallback is safer than crashing.
+    let src_channels = codec_params.channels.map(|c| c.count() as u16);
 
-    debug!(?path, src_rate, src_channels, "decoding");
+    debug!(?path, src_rate, ?src_channels, "decoding");
 
     let mut decoder = symphonia::default::get_codecs()
         .make(&codec_params, &DecoderOptions::default())

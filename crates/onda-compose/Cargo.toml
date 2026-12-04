@@ -1,0 +1,13 @@
+[package]
+name = "onda-compose"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+onda-core = { path = "../onda-core" }
+onda-dsp = { path = "../onda-dsp" }
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]

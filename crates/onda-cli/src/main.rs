@@ -122,6 +122,41 @@ enum Cmd {
         overlap: f32,
     },
 
+    /// Compose an algorithmic electronic music loop from scratch.
+    /// No ML — rhythm patterns, tonal harmony, Markov melody, procedural synths.
+    Compose {
+        /// Output WAV path (16-bit PCM, 44.1kHz stereo).
+        #[arg(long)]
+        out: PathBuf,
+        /// Tempo in BPM.
+        #[arg(long, default_value_t = 128.0)]
+        bpm: f32,
+        /// Number of 4/4 bars.
+        #[arg(long, default_value_t = 16)]
+        bars: u32,
+        /// Key (C, C#, D, Eb, E, F, F#, G, G#, A, Bb, B).
+        #[arg(long, default_value = "A")]
+        key: String,
+        /// Mode (minor, major, dorian, phrygian).
+        #[arg(long, default_value = "minor")]
+        mode: String,
+        /// Deterministic random seed.
+        #[arg(long, default_value_t = 42)]
+        seed: u64,
+        /// Density 0..1 (controls hat resolution + melody note rate).
+        #[arg(long, default_value_t = 0.6)]
+        density: f32,
+        /// Darkness 0..1 (dims pad, shifts melody octave).
+        #[arg(long, default_value_t = 0.7)]
+        darkness: f32,
+        /// Bass pressure 0..1.5 (sub-bass gain).
+        #[arg(long, default_value_t = 1.0)]
+        bass: f32,
+        /// Brightness 0..1 (lead presence).
+        #[arg(long, default_value_t = 0.7)]
+        brightness: f32,
+    },
+
     /// Generate synthetic test audio: sine + kick-sim for pipeline smoke tests.
     Synth {
         #[arg(long)]
@@ -164,6 +199,20 @@ fn main() -> Result<()> {
             freq,
             bpm,
         } => run_synth(out, secs, freq, bpm),
+        Cmd::Compose {
+            out,
+            bpm,
+            bars,
+            key,
+            mode,
+            seed,
+            density,
+            darkness,
+            bass,
+            brightness,
+        } => run_compose(
+            out, bpm, bars, key, mode, seed, density, darkness, bass, brightness,
+        ),
         Cmd::Download {
             url,
             out_dir,
@@ -516,6 +565,55 @@ fn run_analyze(input: PathBuf) -> Result<()> {
         }
         println!();
     }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_compose(
+    out: PathBuf,
+    bpm: f32,
+    bars: u32,
+    key: String,
+    mode: String,
+    seed: u64,
+    density: f32,
+    darkness: f32,
+    bass: f32,
+    brightness: f32,
+) -> Result<()> {
+    use onda_compose::{compose, CompositionParams, Key, Mode, Vibe};
+    let key_parsed = Key::parse(&key)
+        .ok_or_else(|| anyhow::anyhow!("unknown key '{key}' (try C, D, Eb, F#, A, ...)"))?;
+    let mode_parsed = Mode::parse(&mode)
+        .ok_or_else(|| anyhow::anyhow!("unknown mode '{mode}' (minor|major|dorian|phrygian)"))?;
+    let params = CompositionParams {
+        bpm,
+        bars,
+        key: key_parsed,
+        mode: mode_parsed,
+        seed,
+        vibe: Vibe {
+            density: density.clamp(0.0, 1.0),
+            darkness: darkness.clamp(0.0, 1.0),
+            bass_pressure: bass.clamp(0.0, 2.0),
+            brightness: brightness.clamp(0.0, 1.0),
+        },
+        rhythm_archetype: None,
+    };
+    info!(bpm, bars, %key, %mode, seed, "composing");
+    let buf = compose(&params);
+    println!("=== ONDA compose ===");
+    println!("  bpm:        {bpm}");
+    println!("  bars:       {bars}");
+    println!("  key/mode:   {key} {mode}");
+    println!("  seed:       {seed}");
+    println!(
+        "  vibe:       density={:.2} darkness={:.2} bass={:.2} bright={:.2}",
+        density, darkness, bass, brightness
+    );
+    println!("  duration:   {:.2}s", buf.duration_secs());
+    write_wav(&out, &buf).with_context(|| format!("writing {}", out.display()))?;
+    println!("→ written: {}", out.display());
     Ok(())
 }
 

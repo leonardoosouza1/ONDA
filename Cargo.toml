@@ -6,7 +6,10 @@ members = [
     "crates/onda-dsp",
     "crates/onda-features",
     "crates/onda-download",
+    "crates/onda-compose",
+    "crates/onda-train",
     "crates/onda-cli",
+    "crates/onda-research",
 ]
 
 [workspace.package]

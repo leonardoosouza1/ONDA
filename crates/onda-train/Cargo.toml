@@ -1,0 +1,24 @@
+[package]
+name = "onda-train"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "onda-train"
+path = "src/main.rs"
+
+[dependencies]
+onda-core = { path = "../onda-core" }
+onda-audio = { path = "../onda-audio" }
+onda-dsp = { path = "../onda-dsp" }
+onda-features = { path = "../onda-features" }
+onda-compose = { path = "../onda-compose" }
+anyhow.workspace = true
+clap.workspace = true
+rayon.workspace = true
+serde = { workspace = true }
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
